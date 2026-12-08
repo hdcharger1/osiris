@@ -1,0 +1,31 @@
+/* California map engine: MapLibre terrain and persistent GeoJSON overlays. */
+(function(global){
+'use strict';
+const modes=['street','satellite','3d','dark'];
+const street='https://tiles.openfreemap.org/styles/liberty';
+const dark='https://tiles.openfreemap.org/styles/dark';
+const nasa='https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/BlueMarble_NextGeneration/default/GoogleMapsCompatible_Level8/{z}/{y}/{x}.jpeg';
+const usgs='https://basemap.nationalmap.gov/arcgis/rest/services/USGSImageryOnly/MapServer/tile/{z}/{y}/{x}';
+const terrain='https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png';
+const dem={type:'raster-dem',tiles:[terrain],tileSize:256,maxzoom:15,encoding:'terrarium',attribution:'Elevation: Mapzen / AWS Open Data'};
+function style(mode){if(mode==='street')return street;if(mode==='dark')return dark;
+return {version:8,sources:{nasa:{type:'raster',tiles:[nasa],tileSize:256,maxzoom:8,attribution:'NASA EOSDIS GIBS / Blue Marble'},usgs:{type:'raster',tiles:[usgs],tileSize:256,minzoom:8,maxzoom:16,bounds:[-125,24,-66,50],attribution:'USGS The National Map / USDA NAIP'}},layers:[{id:'background',type:'background',paint:{'background-color':'#101a25'}},{id:'satellite-global',type:'raster',source:'nasa'},{id:'aerial-detail',type:'raster',source:'usgs',minzoom:8}]}}
+function features(items,color,kind){return {type:'FeatureCollection',features:items.flatMap(item=>{const properties={color,kind,title:String(item.title||'Untitled record'),detail:String(item.detail||''),url:String(item.url||''),image:String(item.image||'')};const out=[];if(Array.isArray(item.coords)&&item.coords.length===2&&item.coords.every(Number.isFinite)&&Math.abs(item.coords[0])<=180&&Math.abs(item.coords[1])<=90)out.push({type:'Feature',geometry:{type:'Point',coordinates:item.coords},properties});if(['Polygon','MultiPolygon'].includes(item.geometry?.type)&&Array.isArray(item.geometry.coordinates))out.push({type:'Feature',geometry:item.geometry,properties});return out})}}
+function init({container,select,notice,reset,tilt,rotate,full,config,popup,initialMode,onMode}){
+if(!global.maplibregl)throw Error('Map library unavailable');
+let mode=modes.includes(initialMode)?initialMode:'street',raw,openPopup=null,loaded=false,expanded=false;const data={};for(const k of Object.keys(config))data[k]=features([],config[k][1],k);
+const setNotice=t=>{notice.textContent=t};
+function help(){setNotice(mode==='3d'?'3D elevation · two fingers to tilt or rotate · imagery is historical, not live.':mode==='satellite'?'NASA satellite overview + USGS aerial detail · historical imagery, not live.':mode==='dark'?'Tactical dark · pinch to zoom · public feed overlays remain active.':'Street map · pinch to zoom · public feed overlays remain active.')}
+raw=new maplibregl.Map({container,style:style(mode),center:[-118.25,34.05],zoom:8.4,pitch:mode==='3d'?55:0,maxPitch:75,maxZoom:18,attributionControl:false,renderWorldCopies:false,pitchWithRotate:true});
+raw.addControl(new maplibregl.NavigationControl({visualizePitch:true}),'top-right');raw.addControl(new maplibregl.AttributionControl({compact:true}),'bottom-right');
+function overlays(){for(const [k,fc] of Object.entries(data)){const id='ca-'+k;if(!raw.getSource(id))raw.addSource(id,{type:'geojson',data:fc});else raw.getSource(id).setData(fc);for(const [suffix,type,filter,paint] of [['fill','fill',['==',['geometry-type'],'Polygon'],{'fill-color':['get','color'],'fill-opacity':.17}],['line','line',['==',['geometry-type'],'Polygon'],{'line-color':['get','color'],'line-width':2}],['point','circle',['==',['geometry-type'],'Point'],{'circle-color':['get','color'],'circle-radius':k==='cameras'?4:6,'circle-opacity':.88,'circle-stroke-color':'#17202b','circle-stroke-width':1.1}]]){if(!raw.getLayer(id+'-'+suffix))raw.addLayer({id:id+'-'+suffix,type,source:id,filter,paint})}}}
+function ready(){try{if(mode==='3d'){if(!raw.getSource('ca-dem'))raw.addSource('ca-dem',dem);raw.setTerrain({source:'ca-dem',exaggeration:1.2})}overlays();loaded=true;help()}catch(e){setNotice('Map setup issue: '+String(e.message||e))}}
+raw.on('style.load',ready);raw.on('load',()=>{if(!loaded)ready()});
+raw.on('error',e=>{const msg=String(e.error?.message||'Map source unavailable');if(!loaded||/terrain|tile|fetch|network|cors/i.test(msg))setNotice('Map source warning: '+msg.slice(0,160)+' · Feed lists still available.');});
+raw.on('click',e=>{if(!loaded)return;const layers=Object.keys(config).flatMap(k=>['ca-'+k+'-point','ca-'+k+'-fill']).filter(id=>raw.getLayer(id));if(!layers.length)return;const f=raw.queryRenderedFeatures(e.point,{layers})[0];if(!f)return;openPopup?.remove();openPopup=new maplibregl.Popup({maxWidth:'260px'}).setLngLat(e.lngLat).setDOMContent(popup(f.properties)).addTo(raw)});
+function switchMode(next){if(!modes.includes(next)||next===mode)return;openPopup?.remove();openPopup=null;loaded=false;try{if(raw.getTerrain())raw.setTerrain(null);mode=next;select.value=mode;onMode(mode);raw.setStyle(style(mode),{diff:false});raw.easeTo({pitch:mode==='3d'?55:0,bearing:mode==='3d'?raw.getBearing():0,duration:280});tilt.disabled=mode!=='3d';help()}catch(e){setNotice('Could not switch map: '+e.message)}}
+select.value=mode;select.onchange=()=>switchMode(select.value);tilt.disabled=mode!=='3d';tilt.onclick=()=>raw.easeTo({pitch:raw.getPitch()>25?0:60,duration:250});rotate.onclick=()=>raw.easeTo({bearing:raw.getBearing()+45,duration:250});reset.onclick=()=>raw.easeTo({bearing:0,pitch:mode==='3d'?55:0,duration:250});
+full.onclick=()=>{expanded=!expanded;document.body.classList.toggle('map-expanded',expanded);full.textContent=expanded?'Exit expanded map':'Expand map';full.setAttribute('aria-pressed',String(expanded));requestAnimationFrame(()=>{raw.resize();if(expanded)container.scrollIntoView({block:'center'})})};global.addEventListener('resize',()=>raw.resize());help();
+return {setItems(k,items){data[k]=features(items,config[k][1],k);const src=raw.getSource('ca-'+k);if(src)src.setData(data[k])},setView(latlng,z){raw.easeTo({center:[latlng[1],latlng[0]],zoom:z,duration:250})},getZoom(){return raw.getZoom()},fitBounds(b){raw.fitBounds([[b[0][1],b[0][0]],[b[1][1],b[1][0]]],{padding:25,duration:300})},getMode(){return mode}}}
+global.OSIRISMap={init,style,features,modes};
+})(typeof window==='undefined'?globalThis:window);
