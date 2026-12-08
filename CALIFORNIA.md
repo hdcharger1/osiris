@@ -5,3 +5,7 @@ Open `/california/index.html` in the deployed Next.js app. The original global O
 ## Map views (v2)
 
 Street and tactical dark use OpenFreeMap. Satellite/aerial uses NASA GIBS Blue Marble overview and USGS National Map NAIP aerial detail in the continental US. 3D uses MapLibre with Mapzen/AWS Terrarium elevation data: real terrain relief, not photorealistic 3D buildings. Basemap imagery is historical, not live. No map API key is required. Map mode is saved locally; switching preserves feed data and selected layers. If WebGL or a map provider is unavailable the lists and official links remain usable. The standalone Vercel deployment points Global OSIRIS at the original public site.
+
+## GPS (v3)
+
+GPS is OFF by default, requires explicit activation and HTTPS browser permission. GPS ON watches device location in the foreground and draws a blue marker and an accuracy radius. Follow mode pauses on user map navigation; Center on me resumes it. GPS OFF removes the marker, discards the current fix and cancels the watch. Leaving the page or hiding it turns GPS off. Coordinates are not stored or sent to the dashboard API; third-party map providers receive normal tile requests for the viewed area. No background tracking. Accuracy varies by phone and environment.
