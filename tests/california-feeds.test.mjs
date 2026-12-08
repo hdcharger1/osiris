@@ -1,0 +1,9 @@
+import {test} from 'node:test';import assert from 'node:assert/strict';import {quakes,cameras,closures,chp,alerts,fires,calURL} from '../src/app/api/california/feeds.mjs';
+test('USGS: includes sub-2.5, excludes remote',()=>assert.equal(quakes({features:[{id:'a',geometry:{coordinates:[-118,34,5]},properties:{mag:1.1}},{geometry:{coordinates:[0,0]}}]}).length,1));
+test('CCTV: active camera and safe links',()=>{const r=cameras({data:[{cctv:{index:1,inService:'true',location:{longitude:'-118',latitude:'34'},imageData:{static:{currentImageURL:'https://example.org/a.jpg'},streamingVideoURL:'javascript:alert(1)'}}}]},7);assert.equal(r[0].url,null);assert.equal(r[0].image,'https://example.org/a.jpg')});
+test('LCS scheduled, coordinates',()=>{const r=closures({data:[{lcs:{index:'a',location:{begin:{beginLongitude:'-118',beginLatitude:'34'}},closure:{closureTimestamp:{closureStartEpoch:'200',closureEndEpoch:'400'}}}}]},7,100000);assert.equal(r[0].status,'Scheduled');assert.deepEqual(r[0].coords,[-118,34])});
+test('CHP KML and plain text',()=>{const r=chp('<kml><Placemark><name>A &amp; B</name><description><![CDATA[<b>Crash</b>]]></description><Point><coordinates>-118,34,0</coordinates></Point></Placemark></kml>');assert.equal(r[0].title,'A & B');assert.equal(r[0].detail,'Crash');assert.throws(()=>chp('<html>Oops</html>'));assert.throws(()=>chp('<kml><NetworkLink></NetworkLink></kml>'))});
+test('NWS keeps alerts with no geometry',()=>assert.equal(alerts({features:[{id:'x',properties:{event:'Flood Warning'},geometry:null}]}).length,1));
+test('NASA point and CA boundary',()=>assert.equal(fires({events:[{id:'x',geometry:[{type:'Point',coordinates:[-118,34]}]},{id:'y',geometry:[{type:'Point',coordinates:[1,2]}]}]}).length,1));
+test('Caltrans URLs',()=>assert.equal(calURL('closures',7),'https://cwwp2.dot.ca.gov/data/d7/lcs/lcsStatusD07.json'));
+test('unexpected schema fails rather than returning zero',()=>assert.throws(()=>quakes({error:'x'})));
